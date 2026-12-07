@@ -1,4 +1,3 @@
-from __future__ import annotations
 import numpy as np
 from typing import Dict, List, Set
 from factor import Factor
