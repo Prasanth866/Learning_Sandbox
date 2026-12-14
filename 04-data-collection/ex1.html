@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Experiment 1 - CSV</title>
+  <style>
+    body { max-width: 600px; margin: 40px auto; padding: 0 16px; font: 16px system-ui, sans-serif; color: #222; }
+    input, textarea { box-sizing: border-box; width: 100%; padding: 8px; margin-top: 4px; font: inherit; }
+    button { padding: 8px 12px; border: 0; border-radius: 4px; background: #2563eb; color: white; cursor: pointer; }
+    a { color: #2563eb; }
+  </style>
+</head>
+<body>
+  <h1>Experiment 1: Create a CSV</h1>
+  <p><a href="/exp2">Go to Experiment 2</a></p>
+
+  <form id="csv-form">
+    <p>
+      <label>Filename <input id="filename" value="dataset.csv"></label>
+    </p>
+    <p>
+      <label>Headers (comma-separated)<br>
+        <input id="headers" placeholder="Name, Age, Department" required>
+      </label>
+    </p>
+    <p>
+      <label>Rows (one comma-separated row per line)<br>
+        <textarea id="rows" rows="6" placeholder="Asha, 20, CSE"></textarea>
+      </label>
+    </p>
+    <button type="submit">Download CSV</button>
+  </form>
+  <p id="status" role="status"></p>
+
+  <script>
+    document.getElementById("csv-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const headers = document.getElementById("headers").value.split(",").map((value) => value.trim());
+      const rows = document.getElementById("rows").value
+        .split(/\r?\n/)
+        .filter((line) => line.trim())
+        .map((line) => line.split(",").map((value) => value.trim()));
+      const status = document.getElementById("status");
+
+      if (!headers.length || headers.some((header) => !header)) {
+        status.textContent = "Enter all column headers.";
+        return;
+      }
+      if (rows.some((row) => row.length !== headers.length)) {
+        status.textContent = `Each row must contain ${headers.length} values.`;
+        return;
+      }
+
+      const quote = (value) => `"${value.replaceAll('"', '""')}"`;
+      const csv = [headers, ...rows].map((row) => row.map(quote).join(",")).join("\r\n");
+      const link = document.createElement("a");
+      const filename = document.getElementById("filename").value.trim() || "dataset.csv";
+      link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      link.download = filename.toLowerCase().endsWith(".csv") ? filename : `${filename}.csv`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      status.textContent = "CSV downloaded.";
+    });
+  </script>
+</body>
+</html>

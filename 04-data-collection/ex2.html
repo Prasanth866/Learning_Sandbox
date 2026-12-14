@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Experiment 2 - CSV API</title>
+  <style>
+    body { max-width: 600px; margin: 40px auto; padding: 0 16px; font: 16px system-ui, sans-serif; color: #222; }
+    input { box-sizing: border-box; width: 100%; padding: 8px; margin-top: 4px; font: inherit; }
+    button { padding: 8px 12px; border: 0; border-radius: 4px; background: #2563eb; color: white; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    a { color: #2563eb; margin-left: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Experiment 2: CSV API</h1>
+  <p><a href="/exp1">Go to Experiment 1</a></p>
+  <p>Run <code>python ex2_app_csv.py</code>, then open <code>http://127.0.0.1:8001/exp2</code>.</p>
+
+  <form id="setup">
+    <p>
+      <label>Filename <input id="filename" value="app_dataset.csv"></label>
+    </p>
+    <p>
+      <label>Headers (comma-separated)<br>
+        <input id="headers" placeholder="Name, Age, Department" required>
+      </label>
+    </p>
+    <button type="submit">Create CSV</button>
+  </form>
+
+  <form id="add-row">
+    <p>
+      <label>Row values (comma-separated)<br>
+        <input id="row" placeholder="Asha, 20, CSE" disabled required>
+      </label>
+    </p>
+    <button id="add-button" type="submit" disabled>Add row</button>
+    <a id="download" href="/download" hidden>Download CSV</a>
+  </form>
+  <p id="status" role="status"></p>
+
+  <script>
+    let columnCount = 0;
+    const status = document.getElementById("status");
+    const apiUnavailable = "Can't reach the API. Run python ex2_app_csv.py and open http://127.0.0.1:8001/exp2.";
+
+    if (location.protocol === "file:") {
+      status.textContent = "This page needs the API server. " + apiUnavailable;
+    }
+
+    document.getElementById("setup").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (location.protocol === "file:") {
+        status.textContent = "Open this page from the API server, not as a local file. " + apiUnavailable;
+        return;
+      }
+      const headers = document.getElementById("headers").value
+        .split(",").map((value) => value.trim()).filter(Boolean);
+
+      try {
+        const response = await fetch("/init", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filename: document.getElementById("filename").value,
+            headers
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail);
+
+        columnCount = result.headers.length;
+        document.getElementById("row").disabled = false;
+        document.getElementById("add-button").disabled = false;
+        document.getElementById("download").hidden = false;
+        status.textContent = `${result.filename} created.`;
+      } catch (error) {
+        status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not create CSV.";
+      }
+    });
+
+    document.getElementById("add-row").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (location.protocol === "file:") {
+        status.textContent = "Open this page from the API server, not as a local file. " + apiUnavailable;
+        return;
+      }
+      const row = document.getElementById("row").value.split(",").map((value) => value.trim());
+      if (row.length !== columnCount) {
+        status.textContent = `Enter ${columnCount} values.`;
+        return;
+      }
+
+      try {
+        const response = await fetch("/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ row })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail);
+
+        document.getElementById("row").value = "";
+        status.textContent = "Row added.";
+      } catch (error) {
+        status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not add row.";
+      }
+    });
+  </script>
+</body>
+</html>

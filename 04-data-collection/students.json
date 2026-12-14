@@ -1,0 +1,50 @@
+[
+  {
+    "id": 6,
+    "roll_no": "24Z345",
+    "full_name": "Nithish",
+    "age": 19,
+    "gender": "Male",
+    "department": "CSE",
+    "semester": 6,
+    "cgpa": 8.0,
+    "attendance_pct": 98.0,
+    "backlogs": 0,
+    "internships": 1,
+    "email": "24z345@psgtech.ac.in",
+    "placed": "Yes",
+    "created_at": "2026-12-12 08:08:49"
+  },
+  {
+    "id": 5,
+    "roll_no": "24Z336",
+    "full_name": "Kishore K",
+    "age": 19,
+    "gender": "Male",
+    "department": "CSE",
+    "semester": 6,
+    "cgpa": 8.96,
+    "attendance_pct": 90.0,
+    "backlogs": 0,
+    "internships": 10,
+    "email": "kishore@gmail.com",
+    "placed": "Yes",
+    "created_at": "2026-12-12 08:07:19"
+  },
+  {
+    "id": 4,
+    "roll_no": "24Z348",
+    "full_name": "Prasanth P",
+    "age": 19,
+    "gender": "Male",
+    "department": "CSE",
+    "semester": 6,
+    "cgpa": 8.6,
+    "attendance_pct": 98.0,
+    "backlogs": 0,
+    "internships": 1,
+    "email": "24z348@psgtech.ac.in",
+    "placed": "Yes",
+    "created_at": "2026-12-12 08:03:17"
+  }
+]

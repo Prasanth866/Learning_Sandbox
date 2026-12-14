@@ -1,0 +1,4 @@
+id,roll_no,full_name,age,gender,department,semester,cgpa,attendance_pct,backlogs,internships,email,placed,created_at
+6,24Z345,Nithish,19,Male,CSE,6,8.0,98.0,0,1,24z345@psgtech.ac.in,Yes,2026-12-12 08:08:49
+5,24Z336,Kishore K,19,Male,CSE,6,8.96,90.0,0,10,kishore@gmail.com,Yes,2026-12-12 08:07:19
+4,24Z348,Prasanth P,19,Male,CSE,6,8.6,98.0,0,1,24z348@psgtech.ac.in,Yes,2026-12-12 08:03:17
