@@ -2,61 +2,147 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Experiment 2 - CSV API</title>
+  <title>Transaction Records</title>
   <style>
     body { max-width: 600px; margin: 40px auto; padding: 0 16px; font: 16px system-ui, sans-serif; color: #222; }
     input { box-sizing: border-box; width: 100%; padding: 8px; margin-top: 4px; font: inherit; }
     button { padding: 8px 12px; border: 0; border-radius: 4px; background: #2563eb; color: white; cursor: pointer; }
     button:disabled { opacity: .5; cursor: default; }
     a { color: #2563eb; margin-left: 8px; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; min-width: 900px; width: 100%; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    th { background: #f3f4f6; }
   </style>
 </head>
 <body>
-  <h1>Experiment 2: CSV API</h1>
-  <p><a href="/exp1">Go to Experiment 1</a></p>
-  <p>Run <code>python ex2_app_csv.py</code>, then open <code>http://127.0.0.1:8001/exp2</code>.</p>
+  <h1>Transaction Records</h1>
+  <p id="description"></p>
+  <p id="exp1-link"><a href="/exp1">Go to Experiment 1</a></p>
 
   <form id="setup">
     <p>
       <label>Filename <input id="filename" value="app_dataset.csv"></label>
     </p>
     <p>
-      <label>Headers (comma-separated)<br>
-        <input id="headers" placeholder="Name, Age, Department" required>
-      </label>
+      <strong>CSV fields:</strong>
+      Transaction_ID, Customer_Name, Customer_Email, Product_Name, Category, Quantity,
+      Unit_Price, Payment_Method, Transaction_Date, Total_Price
     </p>
     <button type="submit">Create CSV</button>
   </form>
 
   <form id="add-row">
-    <p>
-      <label>Row values (comma-separated)<br>
-        <input id="row" placeholder="Asha, 20, CSE" disabled required>
-      </label>
-    </p>
+    <p><label>Transaction_ID <input id="Transaction_ID" required disabled></label></p>
+    <p><label>Customer_Name <input id="Customer_Name" required disabled></label></p>
+    <p><label>Customer_Email <input id="Customer_Email" type="email" required disabled></label></p>
+    <p><label>Product_Name <input id="Product_Name" required disabled></label></p>
+    <p><label>Category <input id="Category" required disabled></label></p>
+    <p><label>Quantity <input id="Quantity" type="number" min="1" step="1" required disabled></label></p>
+    <p><label>Unit_Price <input id="Unit_Price" type="number" min="0" step="any" required disabled></label></p>
+    <p><label>Payment_Method <input id="Payment_Method" required disabled></label></p>
+    <p><label>Transaction_Date <input id="Transaction_Date" type="date" required disabled></label></p>
     <button id="add-button" type="submit" disabled>Add row</button>
-    <a id="download" href="/download" hidden>Download CSV</a>
+    <a id="download-csv" href="/download" hidden>Download CSV</a>
+    <a id="download-json" href="/export/json" hidden>Download JSON</a>
   </form>
   <p id="status" role="status"></p>
 
-  <script>
-    let columnCount = 0;
-    const status = document.getElementById("status");
-    const apiUnavailable = "Can't reach the API. Run python ex2_app_csv.py and open http://127.0.0.1:8001/exp2.";
+  <section>
+    <h2>Saved records</h2>
+    <p id="records-status" role="status">Loading records...</p>
+    <div class="table-wrap">
+      <table>
+        <thead id="records-head"></thead>
+        <tbody id="records-body"></tbody>
+      </table>
+    </div>
+  </section>
 
-    if (location.protocol === "file:") {
-      status.textContent = "This page needs the API server. " + apiUnavailable;
+  <script>
+    const fields = [
+      "Transaction_ID",
+      "Customer_Name",
+      "Customer_Email",
+      "Product_Name",
+      "Category",
+      "Quantity",
+      "Unit_Price",
+      "Payment_Method",
+      "Transaction_Date"
+    ];
+    const headers = [...fields, "Total_Price"];
+    const isDatabaseBackend = location.pathname === "/ui";
+    const inputReady = isDatabaseBackend;
+    const status = document.getElementById("status");
+    const recordsStatus = document.getElementById("records-status");
+    const addButton = document.getElementById("add-button");
+    const downloadCsv = document.getElementById("download-csv");
+    const downloadJson = document.getElementById("download-json");
+    const apiUnavailable = "Can't reach the API server. Start the Exercise 2 or Exercise 3 app and open its web page.";
+
+    document.getElementById("description").textContent = isDatabaseBackend
+      ? "Records are stored in SQLite. Export CSV or JSON when needed."
+      : "Records are stored in a CSV file. Create the file before adding records.";
+    document.getElementById("setup").hidden = isDatabaseBackend;
+    document.getElementById("exp1-link").hidden = isDatabaseBackend;
+    for (const field of fields) {
+      document.getElementById(field).disabled = !inputReady;
+    }
+    addButton.disabled = !inputReady;
+    downloadCsv.hidden = !isDatabaseBackend;
+    if (isDatabaseBackend) {
+      downloadCsv.href = "/export/csv";
+      downloadJson.hidden = false;
+    }
+
+    async function loadRecords() {
+      try {
+        const response = await fetch("/records");
+        const records = await response.json();
+        if (!response.ok) throw new Error(errorMessage(records));
+        renderRecords(records);
+        recordsStatus.textContent = `${records.length} record(s).`;
+      } catch (error) {
+        recordsStatus.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not load records.";
+      }
+    }
+
+    function renderRecords(records) {
+      const headerRow = document.createElement("tr");
+      for (const header of headers) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = header;
+        headerRow.append(cell);
+      }
+      document.getElementById("records-head").replaceChildren(headerRow);
+
+      const body = document.getElementById("records-body");
+      body.replaceChildren();
+      if (records.length === 0) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = headers.length;
+        cell.textContent = "No records yet.";
+        row.append(cell);
+        body.append(row);
+        return;
+      }
+
+      for (const record of records) {
+        const row = document.createElement("tr");
+        for (const field of headers) {
+          const cell = document.createElement("td");
+          cell.textContent = record[field] ?? "";
+          row.append(cell);
+        }
+        body.append(row);
+      }
     }
 
     document.getElementById("setup").addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (location.protocol === "file:") {
-        status.textContent = "Open this page from the API server, not as a local file. " + apiUnavailable;
-        return;
-      }
-      const headers = document.getElementById("headers").value
-        .split(",").map((value) => value.trim()).filter(Boolean);
-
       try {
         const response = await fetch("/init", {
           method: "POST",
@@ -67,13 +153,15 @@
           })
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail);
+        if (!response.ok) throw new Error(errorMessage(result));
 
-        columnCount = result.headers.length;
-        document.getElementById("row").disabled = false;
-        document.getElementById("add-button").disabled = false;
-        document.getElementById("download").hidden = false;
+        for (const field of fields) {
+          document.getElementById(field).disabled = false;
+        }
+        addButton.disabled = false;
+        downloadCsv.hidden = false;
         status.textContent = `${result.filename} created.`;
+        await loadRecords();
       } catch (error) {
         status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not create CSV.";
       }
@@ -81,31 +169,36 @@
 
     document.getElementById("add-row").addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (location.protocol === "file:") {
-        status.textContent = "Open this page from the API server, not as a local file. " + apiUnavailable;
-        return;
-      }
-      const row = document.getElementById("row").value.split(",").map((value) => value.trim());
-      if (row.length !== columnCount) {
-        status.textContent = `Enter ${columnCount} values.`;
-        return;
-      }
+      const record = Object.fromEntries(
+        fields.map((field) => [field, document.getElementById(field).value.trim()])
+      );
 
       try {
-        const response = await fetch("/add", {
+        const requestBody = isDatabaseBackend
+          ? record
+          : { row: fields.map((field) => record[field]) };
+        const response = await fetch(isDatabaseBackend ? "/records" : "/add", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ row })
+          body: JSON.stringify(requestBody)
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail);
+        if (!response.ok) throw new Error(errorMessage(result));
 
-        document.getElementById("row").value = "";
-        status.textContent = "Row added.";
+        document.getElementById("add-row").reset();
+        status.textContent = "Record added.";
+        await loadRecords();
       } catch (error) {
-        status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not add row.";
+        status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not add record.";
       }
     });
+
+    function errorMessage(result) {
+      const detail = result.detail ?? result.error;
+      return Array.isArray(detail) ? detail.map((item) => item.msg).join(", ") : detail || "Request failed.";
+    }
+
+    loadRecords();
   </script>
 </body>
 </html>

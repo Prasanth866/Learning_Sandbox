@@ -1,74 +1,94 @@
 import csv
+from datetime import date
+from decimal import Decimal
 import io
 import json
+import re
 import socket
 import sqlite3
 from pathlib import Path
-from typing import Literal
 import uvicorn
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
-app = FastAPI(title="Student Dataset DB & Exporter")
+app = FastAPI(title="Transaction Dataset DB & Exporter")
 
-DB_PATH = Path("students.db")
-CSV_PATH = Path("students.csv")
-JSON_PATH = Path("students.json")
+DB_PATH = Path("transactions.db")
+
+FIELDS = (
+    "Transaction_ID",
+    "Customer_Name",
+    "Customer_Email",
+    "Product_Name",
+    "Category",
+    "Quantity",
+    "Unit_Price",
+    "Payment_Method",
+    "Transaction_Date",
+)
+CSV_FIELDS = FIELDS + ("Total_Price",)
 
 SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS students (
+CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    roll_no TEXT NOT NULL UNIQUE CHECK (length(trim(roll_no)) BETWEEN 4 AND 20),
-    full_name TEXT NOT NULL CHECK (length(trim(full_name)) >= 2),
-    age INTEGER NOT NULL CHECK (age BETWEEN 17 AND 35),
-    gender TEXT NOT NULL CHECK (gender IN ('Male', 'Female', 'Other')),
-    department TEXT NOT NULL CHECK (department IN ('CSE', 'ECE', 'EEE', 'MECH', 'IT', 'AI&DS')),
-    semester INTEGER NOT NULL CHECK (semester BETWEEN 1 AND 8),
-    cgpa REAL NOT NULL CHECK (cgpa >= 0.0 AND cgpa <= 10.0),
-    attendance_pct REAL NOT NULL CHECK (attendance_pct >= 0.0 AND attendance_pct <= 100.0),
-    backlogs INTEGER NOT NULL DEFAULT 0 CHECK (backlogs BETWEEN 0 AND 20),
-    internships INTEGER NOT NULL DEFAULT 0 CHECK (internships BETWEEN 0 AND 10),
-    email TEXT NOT NULL UNIQUE CHECK (email LIKE '%@%.%'),
-    placed TEXT NOT NULL CHECK (placed IN ('Yes', 'No')),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    Transaction_ID TEXT NOT NULL UNIQUE,
+    Customer_Name TEXT NOT NULL,
+    Customer_Email TEXT NOT NULL,
+    Product_Name TEXT NOT NULL,
+    Category TEXT NOT NULL,
+    Quantity INTEGER NOT NULL CHECK (Quantity > 0),
+    Unit_Price TEXT NOT NULL,
+    Payment_Method TEXT NOT NULL,
+    Transaction_Date TEXT NOT NULL,
+    Total_Price TEXT NOT NULL
 );
 """
 
-FIELDS = (
-    "roll_no", "full_name", "age", "gender", "department", "semester",
-    "cgpa", "attendance_pct", "backlogs", "internships", "email", "placed",
-)
+class TransactionIn(BaseModel):
+    Transaction_ID: str = Field(min_length=1)
+    Customer_Name: str = Field(min_length=1)
+    Customer_Email: str = Field(min_length=1)
+    Product_Name: str = Field(min_length=1)
+    Category: str = Field(min_length=1)
+    Quantity: int = Field(gt=0)
+    Unit_Price: Decimal = Field(gt=0)
+    Payment_Method: str = Field(min_length=1)
+    Transaction_Date: str = Field(min_length=10, max_length=10)
 
-
-class StudentIn(BaseModel):
-    roll_no: str = Field(min_length=4, max_length=20)
-    full_name: str = Field(min_length=2)
-    age: int = Field(ge=17, le=35)
-    gender: Literal["Male", "Female", "Other"]
-    department: Literal["CSE", "ECE", "EEE", "MECH", "IT", "AI&DS"]
-    semester: int = Field(ge=1, le=8)
-    cgpa: float = Field(ge=0.0, le=10.0)
-    attendance_pct: float = Field(ge=0.0, le=100.0)
-    backlogs: int = Field(default=0, ge=0, le=20)
-    internships: int = Field(default=0, ge=0, le=10)
-    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    placed: Literal["Yes", "No"]
-
-    @field_validator("roll_no")
+    @field_validator("Transaction_ID", "Customer_Name", "Product_Name", "Category", "Payment_Method")
     @classmethod
-    def norm_roll(cls, v: str) -> str:
-        return v.strip().upper()
+    def non_empty(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Value cannot be empty.")
+        return value
 
-    @field_validator("full_name")
+    @field_validator("Customer_Email")
     @classmethod
-    def norm_name(cls, v: str) -> str:
-        return v.strip()
+    def valid_customer_email(cls, value: str) -> str:
+        value = value.strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("Customer_Email must be a valid email address.")
+        return value
 
-    @field_validator("email")
+    @field_validator("Unit_Price")
     @classmethod
-    def norm_email(cls, v: str) -> str:
-        return v.strip().lower()
+    def finite_unit_price(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("Unit_Price must be a finite number.")
+        return value
+
+    @field_validator("Transaction_Date")
+    @classmethod
+    def valid_transaction_date(cls, value: str) -> str:
+        try:
+            parsed_date = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("Transaction_Date must use YYYY-MM-DD format.") from exc
+        if parsed_date.isoformat() != value:
+            raise ValueError("Transaction_Date must use YYYY-MM-DD format.")
+        return value
 
 
 def get_conn() -> sqlite3.Connection:
@@ -85,24 +105,18 @@ def init_db() -> None:
 
 def fetch_all_records() -> list[dict]:
     with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM students ORDER BY id DESC").fetchall()
+        rows = conn.execute(
+            f"SELECT {', '.join(CSV_FIELDS)} FROM transactions ORDER BY id DESC"
+        ).fetchall()
         return [dict(r) for r in rows]
 
 
 def records_to_csv(records: list[dict]) -> str:
-    if not records:
-        return ""
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=list(records[0].keys()))
+    writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS)
     writer.writeheader()
     writer.writerows(records)
     return buf.getvalue()
-
-
-def sync_exports() -> None:
-    records = fetch_all_records()
-    CSV_PATH.write_text(records_to_csv(records), encoding="utf-8")
-    JSON_PATH.write_text(json.dumps(records, indent=2), encoding="utf-8")
 
 
 def get_lan_ip() -> str:
@@ -116,7 +130,12 @@ def get_lan_ip() -> str:
 
 @app.get("/", include_in_schema=False)
 def index():
-    return RedirectResponse("/docs")
+    return RedirectResponse("/ui")
+
+
+@app.get("/ui", include_in_schema=False)
+def transaction_frontend():
+    return FileResponse(Path(__file__).with_name("ex2.html"))
 
 
 @app.get("/records")
@@ -125,32 +144,41 @@ def get_records():
 
 
 @app.post("/records", status_code=201)
-def create_record(student: StudentIn):
+def create_record(transaction: TransactionIn):
     with get_conn() as conn:
         dup = conn.execute(
-            "SELECT roll_no, email FROM students WHERE roll_no = ? OR lower(email) = ?",
-            (student.roll_no, student.email),
+            "SELECT Transaction_ID FROM transactions WHERE Transaction_ID = ?",
+            (transaction.Transaction_ID,),
         ).fetchone()
         if dup:
-            field = "Roll No" if dup["roll_no"] == student.roll_no else "Email"
-            return JSONResponse({"error": f"Duplicate {field} already exists."}, status_code=409)
+            return JSONResponse({"error": "Duplicate Transaction_ID already exists."}, status_code=409)
 
-        values = [getattr(student, f) for f in FIELDS]
+        total_price = transaction.Quantity * transaction.Unit_Price
+        values = [
+            transaction.Transaction_ID,
+            transaction.Customer_Name,
+            transaction.Customer_Email,
+            transaction.Product_Name,
+            transaction.Category,
+            transaction.Quantity,
+            format(transaction.Unit_Price, "f"),
+            transaction.Payment_Method,
+            transaction.Transaction_Date,
+            format(total_price, "f"),
+        ]
         conn.execute(
-            f"INSERT INTO students ({', '.join(FIELDS)}) VALUES ({', '.join('?' for _ in FIELDS)})",
+            f"INSERT INTO transactions ({', '.join(CSV_FIELDS)}) VALUES ({', '.join('?' for _ in CSV_FIELDS)})",
             values,
         )
-    sync_exports()
     return {"status": "created"}
 
 
 @app.delete("/records/{record_id}")
 def delete_record(record_id: int):
     with get_conn() as conn:
-        cur = conn.execute("DELETE FROM students WHERE id = ?", (record_id,))
+        cur = conn.execute("DELETE FROM transactions WHERE id = ?", (record_id,))
         if cur.rowcount == 0:
             return JSONResponse({"error": "Record not found."}, status_code=404)
-    sync_exports()
     return {"status": "deleted"}
 
 
@@ -159,7 +187,7 @@ def export_json():
     return Response(
         json.dumps(fetch_all_records(), indent=2),
         media_type="application/json",
-        headers={"Content-Disposition": 'attachment; filename="students.json"'},
+        headers={"Content-Disposition": 'attachment; filename="transactions.json"'},
     )
 
 
@@ -168,12 +196,12 @@ def export_csv():
     return Response(
         records_to_csv(fetch_all_records()),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="students.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="transactions.csv"'},
     )
 
 
 if __name__ == "__main__":
     init_db()
-    print(f"Network URL: http://{get_lan_ip()}:8000")
+    print(f"Transaction app: http://{get_lan_ip()}:8000/ui")
     print(f"Swagger UI:  http://{get_lan_ip()}:8000/docs")
     uvicorn.run(app, host="0.0.0.0", port=8000)
