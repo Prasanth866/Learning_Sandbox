@@ -43,6 +43,7 @@
     <p><label>Payment_Method <input id="Payment_Method" required disabled></label></p>
     <p><label>Transaction_Date <input id="Transaction_Date" type="date" required disabled></label></p>
     <button id="add-button" type="submit" disabled>Add row</button>
+    <button id="cancel-edit" type="button" hidden>Cancel edit</button>
     <a id="download-csv" href="/download" hidden>Download CSV</a>
     <a id="download-json" href="/export/json" hidden>Download JSON</a>
   </form>
@@ -80,6 +81,7 @@
     const downloadCsv = document.getElementById("download-csv");
     const downloadJson = document.getElementById("download-json");
     const apiUnavailable = "Can't reach the API server. Start the Exercise 2 or Exercise 3 app and open its web page.";
+    let editingRecordId = null;
 
     document.getElementById("description").textContent = isDatabaseBackend
       ? "Records are stored in SQLite. Export CSV or JSON when needed."
@@ -110,7 +112,8 @@
 
     function renderRecords(records) {
       const headerRow = document.createElement("tr");
-      for (const header of headers) {
+      const tableHeaders = isDatabaseBackend ? [...headers, "Actions"] : headers;
+      for (const header of tableHeaders) {
         const cell = document.createElement("th");
         cell.scope = "col";
         cell.textContent = header;
@@ -123,7 +126,7 @@
       if (records.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = headers.length;
+        cell.colSpan = tableHeaders.length;
         cell.textContent = "No records yet.";
         row.append(cell);
         body.append(row);
@@ -137,7 +140,53 @@
           cell.textContent = record[field] ?? "";
           row.append(cell);
         }
+        if (isDatabaseBackend) {
+          const actions = document.createElement("td");
+          const editButton = document.createElement("button");
+          editButton.type = "button";
+          editButton.textContent = "Edit";
+          editButton.addEventListener("click", () => editRecord(record));
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.textContent = "Delete";
+          deleteButton.addEventListener("click", () => deleteRecord(record));
+          actions.append(editButton, deleteButton);
+          row.append(actions);
+        }
         body.append(row);
+      }
+    }
+
+    function editRecord(record) {
+      editingRecordId = record.id;
+      for (const field of fields) {
+        document.getElementById(field).value = record[field] ?? "";
+      }
+      addButton.textContent = "Save changes";
+      document.getElementById("cancel-edit").hidden = false;
+      status.textContent = `Editing ${record.Transaction_ID}.`;
+      document.getElementById("add-row").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function cancelEdit() {
+      editingRecordId = null;
+      document.getElementById("add-row").reset();
+      addButton.textContent = "Add row";
+      document.getElementById("cancel-edit").hidden = true;
+      status.textContent = "";
+    }
+
+    async function deleteRecord(record) {
+      if (!window.confirm(`Delete transaction ${record.Transaction_ID}?`)) return;
+      try {
+        const response = await fetch(`/records/${record.id}`, { method: "DELETE" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(errorMessage(result));
+        if (editingRecordId === record.id) cancelEdit();
+        status.textContent = "Record deleted.";
+        await loadRecords();
+      } catch (error) {
+        status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not delete record.";
       }
     }
 
@@ -174,24 +223,30 @@
       );
 
       try {
+        const isEditing = isDatabaseBackend && editingRecordId !== null;
         const requestBody = isDatabaseBackend
           ? record
           : { row: fields.map((field) => record[field]) };
-        const response = await fetch(isDatabaseBackend ? "/records" : "/add", {
-          method: "POST",
+        const response = await fetch(
+          isEditing ? `/records/${editingRecordId}` : isDatabaseBackend ? "/records" : "/add",
+          {
+          method: isEditing ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(requestBody)
-        });
+          }
+        );
         const result = await response.json();
         if (!response.ok) throw new Error(errorMessage(result));
 
-        document.getElementById("add-row").reset();
-        status.textContent = "Record added.";
+        cancelEdit();
+        status.textContent = isEditing ? "Record updated." : "Record added.";
         await loadRecords();
       } catch (error) {
         status.textContent = error instanceof TypeError ? apiUnavailable : error.message || "Could not add record.";
       }
     });
+
+    document.getElementById("cancel-edit").addEventListener("click", cancelEdit);
 
     function errorMessage(result) {
       const detail = result.detail ?? result.error;

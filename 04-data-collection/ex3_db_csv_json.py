@@ -103,10 +103,11 @@ def init_db() -> None:
         conn.executescript(SCHEMA_SQL)
 
 
-def fetch_all_records() -> list[dict]:
+def fetch_all_records(include_id: bool = False) -> list[dict]:
+    fields = ("id", *CSV_FIELDS) if include_id else CSV_FIELDS
     with get_conn() as conn:
         rows = conn.execute(
-            f"SELECT {', '.join(CSV_FIELDS)} FROM transactions ORDER BY id DESC"
+            f"SELECT {', '.join(fields)} FROM transactions ORDER BY id DESC"
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -140,7 +141,7 @@ def transaction_frontend():
 
 @app.get("/records")
 def get_records():
-    return fetch_all_records()
+    return fetch_all_records(include_id=True)
 
 
 @app.post("/records", status_code=201)
@@ -173,6 +174,45 @@ def create_record(transaction: TransactionIn):
     return {"status": "created"}
 
 
+@app.put("/records/{record_id}")
+def update_record(record_id: int, transaction: TransactionIn):
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT id FROM transactions WHERE id = ?", (record_id,)
+        ).fetchone()
+        if not existing:
+            return JSONResponse({"error": "Record not found."}, status_code=404)
+
+        duplicate = conn.execute(
+            "SELECT id FROM transactions WHERE Transaction_ID = ? AND id != ?",
+            (transaction.Transaction_ID, record_id),
+        ).fetchone()
+        if duplicate:
+            return JSONResponse(
+                {"error": "Duplicate Transaction_ID already exists."}, status_code=409
+            )
+
+        total_price = transaction.Quantity * transaction.Unit_Price
+        values = [
+            transaction.Transaction_ID,
+            transaction.Customer_Name,
+            transaction.Customer_Email,
+            transaction.Product_Name,
+            transaction.Category,
+            transaction.Quantity,
+            format(transaction.Unit_Price, "f"),
+            transaction.Payment_Method,
+            transaction.Transaction_Date,
+            format(total_price, "f"),
+            record_id,
+        ]
+        conn.execute(
+            f"UPDATE transactions SET {', '.join(f'{field} = ?' for field in CSV_FIELDS)} WHERE id = ?",
+            values,
+        )
+    return {"status": "updated"}
+
+
 @app.delete("/records/{record_id}")
 def delete_record(record_id: int):
     with get_conn() as conn:
@@ -202,6 +242,6 @@ def export_csv():
 
 if __name__ == "__main__":
     init_db()
-    print(f"Transaction app: http://{get_lan_ip()}:8000/ui")
-    print(f"Swagger UI:  http://{get_lan_ip()}:8000/docs")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    print(f"Transaction app: http://{get_lan_ip()}:8003/ui")
+    print(f"Swagger UI:  http://{get_lan_ip()}:8003/docs")
+    uvicorn.run(app, host="0.0.0.0", port=8003)

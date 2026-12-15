@@ -1,2 +1,2 @@
-name,age,gender,cgpa
-kishore,33,alpha male,10.33
+Transaction_ID,Customer_Name,Customer_Email,Product_Name,Category,Quantity,Unit_Price,Payment_Method,Transaction_Date,Total_Price
+t001,son,son@gmail.com,something,something,1,1,Cash,2026-12-14,1

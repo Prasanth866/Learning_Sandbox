@@ -1,0 +1,3 @@
+Transaction_ID,Customer_Name,Customer_Email,Product_Name,Category,Quantity,Unit_Price,Payment_Method,Transaction_Date,Total_Price
+T001,Arun,arun@gmail.com,Laptop,Electronics,2,50000,card,2026-12-14,100000
+T002,Priya,priya@gmail.com,Mouse,Accessories,3,450.50,UPI,2026-12-15,1351.50
